@@ -1,0 +1,354 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width,initial-scale=1" />
+  <title>School ShareMarket — Fixed Charts</title>
+
+  <!-- Tailwind for UI -->
+  <script src="https://cdn.tailwindcss.com"></script>
+
+  <!-- Chart.js + financial plugin (fallback candlestick) -->
+  <script src="https://cdn.jsdelivr.net/npm/chart.js@3.9.1/dist/chart.min.js"></script>
+  <script src="https://cdn.jsdelivr.net/npm/chartjs-chart-financial@3.3.0/dist/chartjs-chart-financial.min.js"></script>
+  <script src="https://cdn.jsdelivr.net/npm/chartjs-adapter-date-fns@2.0.0/dist/chartjs-adapter-date-fns.min.js"></script>
+
+  <style>
+    body{background:#07111b;color:#e6eef6;font-family:Inter,system-ui,Arial}
+    .muted{color:#9aa4b2} .card{background:linear-gradient(180deg,#071225,#071725);padding:14px;border-radius:12px;border:1px solid rgba(255,255,255,0.03)}
+    .input{background:transparent;border:1px solid rgba(255,255,255,0.06);padding:8px;border-radius:8px;color:inherit}
+    .btn{background:#09c372;color:#04211a;padding:8px 12px;border-radius:8px;font-weight:600}
+    .btn-ghost{background:transparent;border:1px solid rgba(255,255,255,0.06);padding:8px 12px;border-radius:8px;color:inherit}
+    .overlay{position:fixed;inset:0;display:flex;align-items:center;justify-content:center;background:rgba(2,6,23,0.7);z-index:60}
+    .hidden{display:none}
+  </style>
+</head>
+<body>
+  <header class="p-4 flex justify-between items-center">
+    <div><h1 class="text-xl font-bold">School ShareMarket</h1><div class="muted small">Demo — NSE</div></div>
+    <div class="flex items-center gap-3">
+      <input id="bgColor" type="color" value="#07111b" />
+      <button id="adminOpenBtn" class="btn-ghost small">Admin</button>
+    </div>
+  </header>
+
+  <main class="p-4 max-w-6xl mx-auto">
+    <div class="grid md:grid-cols-3 gap-4">
+      <aside class="card">
+        <div class="flex justify-between"><div><div class="muted small">User</div><div id="uiName" class="font-semibold">—</div></div><div id="uiBalance" class="muted small">₹0</div></div>
+
+        <div class="mt-4">
+          <input id="searchInput" class="input w-full" placeholder="Search symbol or name e.g. RELIANCE or INFY" />
+          <div class="flex gap-2 mt-2"><button id="searchBtn" class="btn small">Search</button><button id="openPortfolioBtn" class="btn-ghost small">Portfolio</button></div>
+        </div>
+
+        <div class="mt-4 muted small">Top Stocks</div>
+        <div id="stockList" class="mt-3 space-y-2" style="max-height:55vh;overflow:auto"></div>
+      </aside>
+
+      <section class="md:col-span-2 card">
+        <div class="flex justify-between items-start">
+          <div><div id="selectedName" class="text-xl font-semibold">Select a stock</div><div id="selectedSym" class="muted small">---</div></div>
+          <div class="flex items-center gap-2"><select id="chartRange" class="input small"><option>1M</option><option>3M</option><option>6M</option><option>1Y</option><option>MAX</option></select><button id="logoutBtn" class="btn-ghost small">Logout</button></div>
+        </div>
+
+        <div id="chartArea" class="mt-4">
+          <div id="tv_container" style="height:420px"></div>
+          <canvas id="fallbackChart" class="hidden" style="width:100%;height:420px"></canvas>
+        </div>
+
+        <div class="mt-4 grid grid-cols-3 gap-4">
+          <div class="col-span-1 card">
+            <div class="muted small">Live Price</div><div id="livePrice" class="text-2xl font-bold">—</div><div id="priceChange" class="muted small">—</div>
+            <div class="mt-3 muted small">Quick trade</div>
+            <div class="flex gap-2 mt-2"><input id="tradeQty" type="number" min="1" value="1" class="input w-24 small"><button id="buyBtn" class="btn small">Buy</button><button id="sellBtn" class="btn small" style="background:#ff6b6b;color:#280000">Sell</button></div>
+            <div id="tradeMsg" class="muted small mt-2"></div>
+          </div>
+
+          <div class="col-span-2 card"><div class="muted small">Company profile & fundamentals</div><div id="companyInfo" class="mt-2 muted small">—</div><div class="mt-3 muted small">Recent transactions</div><div id="txArea" style="max-height:160px;overflow:auto;margin-top:8px"></div></div>
+        </div>
+      </section>
+    </div>
+  </main>
+
+  <!-- Login modal (student) -->
+  <div id="studentModal" class="overlay">
+    <div class="card" style="width:420px">
+      <h2 class="text-lg font-bold">School Login</h2>
+      <div class="muted small">Enter your name and password</div>
+      <div class="mt-3"><input id="stuName" class="input w-full" placeholder="Your name"><input id="stuPass" class="input w-full mt-2" placeholder="Password" type="password">
+        <div class="flex gap-2 mt-3"><button id="stuEnterBtn" class="btn small">Enter</button><button id="showAdmin" class="btn-ghost small">Admin</button></div>
+      </div>
+    </div>
+  </div>
+
+  <!-- Admin modal -->
+  <div id="adminModal" class="overlay hidden">
+    <div class="card" style="width:420px">
+      <h2 class="text-lg font-bold">Admin Login</h2>
+      <div class="muted small">Enter admin credentials</div>
+      <div class="mt-3"><input id="adminEmail" class="input w-full" placeholder="Admin email"><input id="adminPass" class="input w-full mt-2" placeholder="Password" type="password">
+        <div class="flex gap-2 mt-3"><button id="adminLoginBtn" class="btn small">Login</button><button id="adminCancelBtn" class="btn-ghost small">Cancel</button></div>
+      </div>
+    </div>
+  </div>
+
+  <!-- Portfolio modal -->
+  <div id="portfolioModal" class="overlay hidden"><div class="card" style="width:680px;max-height:80vh;overflow:auto"><h2 class="text-lg font-bold">My Portfolio</h2><div class="muted small">Balance: ₹<span id="pfBalance">0</span></div><div id="pfHoldings" style="margin-top:12px"></div><h3 class="mt-3">Trade History</h3><div id="pfHistory" style="max-height:260px;overflow:auto"></div><div class="flex gap-2 mt-3"><button id="pfCloseBtn" class="btn-ghost small">Close</button></div></div></div>
+
+  <!-- Admin panel modal -->
+  <div id="adminPanelModal" class="overlay hidden"><div class="card" style="width:820px;max-height:80vh;overflow:auto"><h2 class="text-lg font-bold">Admin — Users</h2><div class="muted small">All students (localStorage)</div><div id="adminUsersList" style="margin-top:12px;max-height:500px;overflow:auto"></div><div class="flex gap-2 mt-3"><button id="adminCloseBtn" class="btn-ghost small">Close</button></div></div></div>
+
+  <!-- TradingView -->
+  <script src="https://s3.tradingview.com/tv.js"></script>
+
+  <script>
+  // CONFIG
+  const FINNHUB_KEY = "d3bm7n1r01qqg7bv706gd3bm7n1r01qqg7bv7070";
+  const START_BALANCE = 50000;
+  const STUD_PASS = "vse2k25";
+  const ADMIN_EMAIL = "admin62vse.com";
+  const ADMIN_PASS = "adminvse2k25";
+  const DEFAULT_STOCKS = ["RELIANCE","TCS","INFY","HDFCBANK","SBIN","ICICIBANK","AXISBANK","HINDUNILVR","BHARTIARTL","WIPRO"];
+
+  // STATE
+  let currentUser = null; // 'admin' or 'user_<name>'
+  let currentStock = null; // "RELIANCE.NS"
+  let tvWidget = null;
+  let fallbackChart = null;
+
+  // UI refs & init
+  const studentModal = document.getElementById('studentModal');
+  const adminModal = document.getElementById('adminModal');
+  const portfolioModal = document.getElementById('portfolioModal');
+  const adminPanelModal = document.getElementById('adminPanelModal');
+
+  document.addEventListener('DOMContentLoaded', ()=>{
+    document.getElementById('bgColor').addEventListener('input', e=>document.body.style.background=e.target.value);
+    document.getElementById('stuEnterBtn').addEventListener('click', studentEnter);
+    document.getElementById('showAdmin').addEventListener('click', ()=>{ studentModal.classList.add('hidden'); adminModal.classList.remove('hidden'); });
+    document.getElementById('adminLoginBtn').addEventListener('click', adminLogin);
+    document.getElementById('adminCancelBtn').addEventListener('click', ()=>{ adminModal.classList.add('hidden'); studentModal.classList.remove('hidden'); });
+    document.getElementById('searchBtn').addEventListener('click', searchClicked);
+    document.getElementById('searchInput').addEventListener('keyup', e=>{ if(e.key==='Enter') searchClicked(); });
+    document.getElementById('logoutBtn').addEventListener('click', ()=>location.reload());
+    document.getElementById('buyBtn').addEventListener('click', doBuy);
+    document.getElementById('sellBtn').addEventListener('click', doSell);
+    document.getElementById('openPortfolioBtn').addEventListener('click', openPortfolio);
+    document.getElementById('pfCloseBtn').addEventListener('click', ()=>portfolioModal.classList.add('hidden'));
+    document.getElementById('adminCloseBtn').addEventListener('click', ()=>adminPanelModal.classList.add('hidden'));
+    document.getElementById('chartRange').addEventListener('change', ()=>{ if(currentStock) drawCandles(currentStock, document.getElementById('chartRange').value); });
+
+    renderDefaultList();
+    // clear any stale tradingview iframe containers so initial load is clean
+    document.getElementById('tv_container').innerHTML = '';
+  });
+
+  // create or get user key
+  function createOrGetUserKey(name){
+    const safe = name.trim().replace(/\s+/g,'_') || ('anon_'+Date.now());
+    const key = 'user_' + safe;
+    if(!localStorage.getItem(key)){
+      localStorage.setItem(key, JSON.stringify({ displayName: name, balance: START_BALANCE, holdings:{}, trades:[] }));
+    }
+    return key;
+  }
+  function getUserObj(){ return JSON.parse(localStorage.getItem(currentUser)); }
+  function saveUserObj(obj){ localStorage.setItem(currentUser, JSON.stringify(obj)); updateUserUI(); }
+
+  // student enter
+  function studentEnter(){
+    const name = document.getElementById('stuName').value.trim();
+    const pass = document.getElementById('stuPass').value;
+    if(!name){ alert('Enter name'); return; }
+    if(pass !== STUD_PASS){ alert('Wrong password'); return; }
+    currentUser = createOrGetUserKey(name);
+    studentModal.classList.add('hidden');
+    document.getElementById('uiName').textContent = name;
+    updateUserUI();
+  }
+
+  // admin login
+  function adminLogin(){
+    const email = document.getElementById('adminEmail').value.trim();
+    const pass = document.getElementById('adminPass').value;
+    if(email === ADMIN_EMAIL && pass === ADMIN_PASS){
+      currentUser = 'admin';
+      adminModal.classList.add('hidden');
+      studentModal.classList.add('hidden');
+      document.getElementById('uiName').textContent = 'Admin';
+      updateUserUI();
+    } else alert('Wrong admin credentials');
+  }
+
+  function updateUserUI(){
+    if(currentUser === 'admin') document.getElementById('uiBalance').textContent = 'Admin';
+    else {
+      const u = getUserObj(); document.getElementById('uiBalance').textContent = '₹' + (u.balance||0).toFixed(2);
+    }
+  }
+
+  // render default list
+  async function renderDefaultList(){
+    const el = document.getElementById('stockList'); el.innerHTML = '';
+    for(const s of DEFAULT_STOCKS){
+      const price = await safeGetPrice(s + '.NS');
+      const div = document.createElement('div');
+      div.className = 'p-3 rounded border cursor-pointer';
+      div.style.background = 'linear-gradient(180deg, rgba(255,255,255,0.01), rgba(255,255,255,0.005))';
+      div.innerHTML = `<div class="flex justify-between items-center"><div><strong>${s}</strong><div class="muted small">${s}.NS</div></div><div class="text-right"><div>₹${(price||0).toFixed(2)}</div><div class="muted small">Live</div></div></div>`;
+      div.addEventListener('click', ()=>selectStock(s));
+      el.appendChild(div);
+    }
+  }
+
+  // search
+  function searchClicked(){
+    let v = document.getElementById('searchInput').value.trim();
+    if(!v) return alert('Enter symbol or short name');
+    v = v.toUpperCase().replace('.NS','');
+    selectStock(v);
+  }
+
+  // selectStock: TELEPORTs to both Finnhub and TradingView proper formats
+  async function selectStock(symbolShort){
+    const fhSymbol = symbolShort.includes('.') ? symbolShort : (symbolShort + '.NS'); // Finnhub wants .NS
+    const tvSymbol = 'NSE:' + symbolShort.replace('.NS',''); // TradingView wants NSE:SYMBOL
+
+    currentStock = fhSymbol;
+    document.getElementById('selectedName').textContent = symbolShort;
+    document.getElementById('selectedSym').textContent = fhSymbol;
+
+    // fetch live quote
+    const q = await safeGetQuote(fhSymbol);
+    if(q){ document.getElementById('livePrice').textContent = '₹' + (q.c||0).toFixed(2); document.getElementById('priceChange').textContent = (q.d>=0?'▲ ':'▼ ')+((q.d||0).toFixed(2))+' ('+((q.dp||0).toFixed(2))+'%)'; document.getElementById('priceChange').style.color = q.d>=0? '#3ee27a' : '#ff7b7b'; }
+    else { document.getElementById('livePrice').textContent='—'; document.getElementById('priceChange').textContent='—'; }
+
+    // fundamentals
+    loadFundamentals(fhSymbol);
+
+    // load TradingView with fallback
+    await loadTradingViewOrFallback(tvSymbol, fhSymbol);
+
+    renderTx(); updateUserUI();
+  }
+
+  async function safeGetQuote(sym){
+    try{ const r = await fetch(`https://finnhub.io/api/v1/quote?symbol=${encodeURIComponent(sym)}&token=${FINNHUB_KEY}`); if(!r.ok) return null; return await r.json(); }catch(e){console.warn(e);return null;}
+  }
+  async function safeGetPrice(sym){ const q = await safeGetQuote(sym); return (q && q.c)? q.c : 0; }
+
+  async function loadFundamentals(sym){
+    const info = document.getElementById('companyInfo'); info.textContent = 'Loading fundamentals...';
+    try{
+      const pR = await fetch(`https://finnhub.io/api/v1/stock/profile2?symbol=${encodeURIComponent(sym)}&token=${FINNHUB_KEY}`);
+      const p = await pR.json();
+      const mR = await fetch(`https://finnhub.io/api/v1/stock/metric?symbol=${encodeURIComponent(sym)}&metric=all&token=${FINNHUB_KEY}`);
+      const m = await mR.json();
+      info.innerHTML = `<div><strong>${p.name || sym}</strong><div class="muted small">${p.finnhubIndustry || ''}</div></div><div class="mt-2">Market Cap: ${m.metric?.marketCapitalization ?? 'N/A'}</div><div>P/E: ${m.metric?.peNormalizedAnnual ?? 'N/A'}</div><div>EPS: ${m.metric?.epsNormalizedAnnual ?? 'N/A'}</div>`;
+    }catch(e){ info.textContent = 'Fundamentals not available'; }
+  }
+
+  // TradingView load with fallback to Chart.js candlestick
+  async function loadTradingViewOrFallback(tvSymbol, fhSymbol){
+    // clear any prior widget
+    const container = document.getElementById('tv_container');
+    container.innerHTML = ''; document.getElementById('fallbackChart').classList.add('hidden');
+
+    const wdiv = document.createElement('div'); wdiv.id = 'tv_widget'; wdiv.style.height='420px'; container.appendChild(wdiv);
+
+    try{
+      tvWidget = new TradingView.widget({ container_id: 'tv_widget', width:'100%', height:420, symbol: tvSymbol, interval:'D', timezone:'Asia/Kolkata', theme:'light', style:'1', locale:'en', toolbar_bg:'#0b1220', enable_publishing:false, allow_symbol_change:false });
+    }catch(e){ console.warn('tv init', e); }
+
+    // wait and check
+    setTimeout(async ()=>{
+      const iframe = document.getElementById('tv_widget')?.querySelector('iframe');
+      if(!iframe){
+        // fallback to Chart.js candlestick
+        await drawCandles(fhSymbol, document.getElementById('chartRange').value);
+        document.getElementById('fallbackChart').classList.remove('hidden');
+      } else {
+        document.getElementById('fallbackChart').classList.add('hidden');
+      }
+    }, 3500);
+  }
+
+  // draw candles using Finnhub candle API
+  async function drawCandles(sym, range){
+    const now = Math.floor(Date.now()/1000);
+    let days=365;
+    if(range==='1M') days=30; else if(range==='3M') days=90; else if(range==='6M') days=180; else if(range==='1Y') days=365; else if(range==='MAX') days=365*3;
+    const from = now - days*24*3600;
+    try{
+      const url = `https://finnhub.io/api/v1/stock/candle?symbol=${encodeURIComponent(sym)}&resolution=D&from=${from}&to=${now}&token=${FINNHUB_KEY}`;
+      const r = await fetch(url); const data = await r.json();
+      if(!data || data.s !== 'ok' || !data.t) throw new Error('no candles');
+      const candles = data.t.map((t,i)=>({ x: new Date(t*1000), o:data.o[i], h:data.h[i], l:data.l[i], c:data.c[i] }));
+      const ctx = document.getElementById('fallbackChart').getContext('2d');
+      if(fallbackChart) fallbackChart.destroy();
+      fallbackChart = new Chart(ctx, { type:'candlestick', data:{ datasets:[{ label:sym, data:candles }] }, options:{ plugins:{legend:{display:false}}, scales:{x:{type:'time'}, y:{position:'right'}}, maintainAspectRatio:false } });
+    }catch(err){ console.warn('drawCandles error',err); if(fallbackChart){fallbackChart.destroy();fallbackChart=null;} document.getElementById('fallbackChart').classList.add('hidden'); }
+  }
+
+  // BUY / SELL (price captured at trade time)
+  async function doBuy(){
+    if(!currentUser || currentUser==='admin'){ alert('Login as student to trade'); return; }
+    if(!currentStock){ alert('Select a stock'); return; }
+    const qty = Number(document.getElementById('tradeQty').value); if(!qty||qty<=0) return alert('Invalid qty');
+    const price = await safeGetPrice(currentStock);
+    const user = getUserObj();
+    const cost = price * qty; if(user.balance < cost) return alert('Insufficient balance');
+    user.balance -= cost; user.holdings[currentStock] = (user.holdings[currentStock]||0)+qty; user.trades.unshift({type:'BUY',symbol:currentStock,qty,price,time:new Date().toLocaleString()}); saveUserObj(user);
+    document.getElementById('tradeMsg').textContent = `Bought ${qty} @ ₹${price.toFixed(2)}`; updateUserUI(); renderTx();
+  }
+
+  async function doSell(){
+    if(!currentUser || currentUser==='admin'){ alert('Login as student to trade'); return; }
+    if(!currentStock){ alert('Select a stock'); return; }
+    const qty = Number(document.getElementById('tradeQty').value); if(!qty||qty<=0) return alert('Invalid qty');
+    const user = getUserObj(); if((user.holdings[currentStock]||0) < qty) return alert('Not enough shares');
+    const price = await safeGetPrice(currentStock); user.holdings[currentStock] -= qty; user.balance += price*qty; user.trades.unshift({type:'SELL',symbol:currentStock,qty,price,time:new Date().toLocaleString()}); saveUserObj(user);
+    document.getElementById('tradeMsg').textContent = `Sold ${qty} @ ₹${price.toFixed(2)}`; updateUserUI(); renderTx();
+  }
+
+  // portfolio and tx
+  function openPortfolio(){ if(!currentUser||currentUser==='admin'){ alert('Students only'); return; } const u=getUserObj(); document.getElementById('pfBalance').textContent=(u.balance||0).toFixed(2); const h=document.getElementById('pfHoldings'); h.innerHTML=''; for(const s in u.holdings) if(u.holdings[s]>0) h.innerHTML += `<div class="mb-1">${s}: ${u.holdings[s]}</div>`; document.getElementById('pfHistory').innerHTML = (u.trades||[]).map(t=>`<div class="mb-1 small">${t.time} — ${t.type} ${t.qty} ${t.symbol} @ ₹${t.price.toFixed(2)}</div>`).join('') || '<div class="muted small">No trades</div>'; portfolioModal.classList.remove('hidden'); }
+  function renderTx(){ if(!currentUser||currentUser==='admin'){ document.getElementById('txArea').innerHTML=''; return;} const u=getUserObj(); document.getElementById('txArea').innerHTML = (u.trades||[]).slice(0,8).map(t=>`<div class="muted small">${t.time} — ${t.type} ${t.qty} ${t.symbol} @ ₹${t.price.toFixed(2)}</div>`).join('') || '<div class="muted small">No trades</div>'; }
+
+  // admin panel
+  document.getElementById('adminOpenBtn').addEventListener('click', ()=>{ adminModal.classList.remove('hidden'); });
+  function openAdminPanel(){ if(currentUser!=='admin'){ adminModal.classList.remove('hidden'); return; } const listEl=document.getElementById('adminUsersList'); let html=''; for(const k in localStorage){ if(k.startsWith('user_')){ try{ const u=JSON.parse(localStorage.getItem(k)); html+=`<div class="p-3 border-b"><div class="font-semibold">${u.displayName||k}</div>Balance: ₹${(u.balance||0).toFixed(2)}<br>Holdings: ${JSON.stringify(u.holdings)}<br>Trades: ${ (u.trades||[]).length }</div>`; }catch(e){} } } listEl.innerHTML = html || '<div class="muted small">No users</div>'; adminPanelModal.classList.remove('hidden'); }
+  document.getElementById('adminCloseBtn').addEventListener('click', ()=>adminPanelModal.classList.add('hidden'));
+
+  // utilities
+  function getUserObj(){ return JSON.parse(localStorage.getItem(currentUser)); }
+  function saveUserObj(u){ localStorage.setItem(currentUser, JSON.stringify(u)); updateUserUI(); }
+  function createOrGetUserKey(name){ const safe=name.trim().replace(/\s+/g,'_')||('anon_'+Date.now()); const key='user_'+safe; if(!localStorage.getItem(key)) localStorage.setItem(key, JSON.stringify({displayName:name,balance:START_BALANCE,holdings:{},trades:[]})); return key; }
+
+  // student entry
+  document.getElementById('stuEnterBtn').addEventListener('click', ()=>{ const name=document.getElementById('stuName').value.trim(); const pass=document.getElementById('stuPass').value; if(!name){alert('Enter name');return;} if(pass!==STUD_PASS){alert('Wrong password');return;} currentUser=createOrGetUserKey(name); document.getElementById('studentModal').classList.add('hidden'); document.getElementById('uiName').textContent=name; updateUserUI(); renderTx(); });
+
+  // admin login
+  document.getElementById('adminLoginBtn').addEventListener('click', ()=>{ const email=document.getElementById('adminEmail').value.trim(); const pass=document.getElementById('adminPass').value; if(email===ADMIN_EMAIL && pass===ADMIN_PASS){ currentUser='admin'; document.getElementById('adminModal').classList.add('hidden'); document.getElementById('studentModal').classList.add('hidden'); document.getElementById('uiName').textContent='Admin'; updateUserUI(); } else alert('Wrong admin credentials'); });
+
+  // periodic update of default prices
+  setInterval(async ()=>{ const items=document.getElementById('stockList').children; for(let i=0;i<items.length;i++){ const sym=DEFAULT_STOCKS[i]+'.NS'; const p=await safeGetPrice(sym); const right=items[i].querySelector('div.text-right div'); if(right) right.textContent = '₹' + (p||0).toFixed(2); } if(currentUser && currentUser!=='admin') updateUserUI(); }, 20000);
+
+  // initial render
+  async function renderDefaultList(){
+    const el=document.getElementById('stockList'); el.innerHTML='';
+    for(const s of DEFAULT_STOCKS){
+      const price=await safeGetPrice(s + '.NS');
+      const div=document.createElement('div'); div.className='p-3 rounded border cursor-pointer'; div.style.background='linear-gradient(180deg, rgba(255,255,255,0.01), rgba(255,255,255,0.005))';
+      div.innerHTML=`<div class="flex justify-between items-center"><div><strong>${s}</strong><div class="muted small">${s}.NS</div></div><div class="text-right"><div>₹${(price||0).toFixed(2)}</div><div class="muted small">Live</div></div></div>`;
+      div.addEventListener('click', ()=>selectStock(s));
+      el.appendChild(div);
+    }
+  }
+
+  // expose debug
+  window._dumpUsers = ()=>{ const out={}; for(const k in localStorage) if(k.startsWith('user_')) out[k]=JSON.parse(localStorage.getItem(k)); return out; };
+  </script>
+</body>
+</html>
